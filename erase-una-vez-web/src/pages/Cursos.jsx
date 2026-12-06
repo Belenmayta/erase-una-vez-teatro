@@ -31,6 +31,19 @@ function formatearHora(horaStr) {
   return horaStr.slice(0, 5);
 }
 
+function calcularEdadExacta(fechaStr) {
+  if (!fechaStr) return null;
+  const fn = new Date(`${String(fechaStr).slice(0, 10)}T00:00:00`);
+  if (isNaN(fn.getTime())) return null;
+  const hoy = new Date();
+  let edad = hoy.getFullYear() - fn.getFullYear();
+  const m = hoy.getMonth() - fn.getMonth();
+  if (m < 0 || (m === 0 && hoy.getDate() < fn.getDate())) {
+    edad -= 1;
+  }
+  return edad;
+}
+
 export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
   const { usuario, esAdmin, esRecepcion } = useAuth();
   const [cursos, setCursos] = useState([]);
@@ -175,26 +188,31 @@ export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
         setError('Debe indicar la fecha de nacimiento del participante.');
         return;
       }
-      const fn = new Date(fechaNacimiento);
-      const edadAnios = (Date.now() - fn.getTime()) / (1000 * 60 * 60 * 24 * 365.25);
-      if (isNaN(fn.getTime()) || edadAnios < 3 || edadAnios > 95) {
+      const edadExacta = calcularEdadExacta(fechaNacimiento);
+      if (edadExacta === null || edadExacta < 3 || edadExacta > 95) {
         setError('Ingrese una fecha de nacimiento válida (edad permitida entre 3 y 95 años).');
         return;
       }
 
-      const esMenor = cursoSeleccionado.publico === 'NINOS' || cursoSeleccionado.publico === 'JOVENES';
-      const telContacto = (esMenor ? tutorTelefono || telefono : telefono || tutorTelefono)
+      const esMenor = edadExacta < 18;
+      const telContacto = (esMenor ? tutorTelefono || telefono : telefono)
         .replace(/[\s\-()]/g, '')
         .replace(/^\+?591/, '');
 
       if (!/^[67]\d{7}$/.test(telContacto)) {
-        setError('Debe ingresar un número de celular válido de Bolivia (8 dígitos comenzando con 6 o 7).');
+        setError(
+          esMenor
+            ? 'Debe ingresar un celular válido de Bolivia (8 dígitos comenzando con 6 o 7) para el tutor o contacto.'
+            : 'Debe ingresar su número de celular válido de Bolivia (8 dígitos comenzando con 6 o 7).'
+        );
         return;
       }
 
-      if (esMenor && tutorNombre.trim() && !regexLetras.test(tutorNombre.trim())) {
-        setError('El nombre del tutor solo debe contener letras y espacios.');
-        return;
+      if (esMenor) {
+        if (!tutorNombre.trim() || tutorNombre.trim().length < 2 || !regexLetras.test(tutorNombre.trim())) {
+          setError('Para menores de 18 años debe ingresar el nombre completo del tutor (solo letras y espacios).');
+          return;
+        }
       }
 
       if (correoEstudiante.trim()) {
@@ -212,15 +230,17 @@ export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
 
       // Si es un nuevo estudiante, crearlo primero
       if (modoNuevoEstudiante) {
+        const edadFinal = calcularEdadExacta(fechaNacimiento);
+        const esMenorFinal = edadFinal !== null && edadFinal < 18;
         const nuevo = await api.crearEstudiante({
           nombres: nombres.trim(),
           apellidos: apellidos.trim(),
           ci: ci.trim() || null,
           fecha_nacimiento: fechaNacimiento,
-          telefono: telefono.trim() || tutorTelefono.trim(),
+          telefono: telefono.trim() || (esMenorFinal ? tutorTelefono.trim() : ''),
           correo: correoEstudiante.trim() || usuario?.correo || null,
-          tutor_nombre: tutorNombre.trim() || null,
-          tutor_telefono: tutorTelefono.trim() || telefono.trim() || null,
+          tutor_nombre: esMenorFinal ? tutorNombre.trim() || null : null,
+          tutor_telefono: esMenorFinal ? tutorTelefono.trim() || telefono.trim() || null : null,
         });
         idEst = nuevo.id_estudiante;
       }
@@ -632,46 +652,67 @@ export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
                     </div>
                   )}
 
-                  {cursoSeleccionado.publico === 'NINOS' || cursoSeleccionado.publico === 'JOVENES' ? (
-                    <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl space-y-2">
-                      <span className="text-[11px] font-semibold text-oro-400 block uppercase">
-                        Datos del Tutor / Apoderado (Menor de edad)
-                      </span>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] text-slate-300 mb-1">
-                            Nombre Completo Tutor (solo letras) *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={tutorNombre}
-                            onChange={(e) =>
-                              setTutorNombre(e.target.value.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]/g, ''))
-                            }
-                            className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-none focus:border-teatro-500"
-                            placeholder="Ej. María Pérez Rocha"
-                          />
+                  {(() => {
+                    const edadForm = calcularEdadExacta(fechaNacimiento);
+                    const mostrarTutor =
+                      edadForm !== null
+                        ? edadForm < 18
+                        : cursoSeleccionado.publico === 'NINOS';
+
+                    if (edadForm !== null && edadForm >= 18) {
+                      return (
+                        <div className="p-2.5 bg-emerald-950/50 border border-emerald-700/50 rounded-xl text-[11px] text-emerald-300 flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                          <span>
+                            Participante mayor de edad ({edadForm} años): no requiere datos de tutor ni apoderado.
+                          </span>
                         </div>
-                        <div>
-                          <label className="block text-[11px] text-slate-300 mb-1">
-                            Celular Tutor (8 dígitos: 6 o 7) *
-                          </label>
-                          <input
-                            type="tel"
-                            required
-                            maxLength={8}
-                            value={tutorTelefono}
-                            onChange={(e) =>
-                              setTutorTelefono(e.target.value.replace(/\D/g, '').slice(0, 8))
-                            }
-                            className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-none focus:border-teatro-500"
-                            placeholder="Ej. 71234567"
-                          />
+                      );
+                    }
+
+                    if (!mostrarTutor) return null;
+
+                    return (
+                      <div className="p-3 bg-slate-950/80 border border-slate-800 rounded-xl space-y-2">
+                        <span className="text-[11px] font-semibold text-oro-400 block uppercase">
+                          Datos del Tutor / Apoderado (Obligatorio para menores de 18 años)
+                        </span>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] text-slate-300 mb-1">
+                              Nombre Completo Tutor (solo letras) *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={tutorNombre}
+                              onChange={(e) =>
+                                setTutorNombre(e.target.value.replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]/g, ''))
+                              }
+                              className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-none focus:border-teatro-500"
+                              placeholder="Ej. María Pérez Rocha"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-slate-300 mb-1">
+                              Celular Tutor (8 dígitos: 6 o 7) *
+                            </label>
+                            <input
+                              type="tel"
+                              required
+                              maxLength={8}
+                              value={tutorTelefono}
+                              onChange={(e) =>
+                                setTutorTelefono(e.target.value.replace(/\D/g, '').slice(0, 8))
+                              }
+                              className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white text-xs focus:outline-none focus:border-teatro-500"
+                              placeholder="Ej. 71234567"
+                            />
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ) : null}
+                    );
+                  })()}
                 </div>
               )}
 

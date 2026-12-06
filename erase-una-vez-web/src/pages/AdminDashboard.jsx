@@ -137,7 +137,7 @@ export default function AdminDashboard({ alAbrirLogin }) {
   const [repMensualidades, setRepMensualidades] = useState(null);
   const [repTalleres, setRepTalleres] = useState(null);
   const [modalCorreoAdmin, setModalCorreoAdmin] = useState(null);
-  const [modoFiltroReporte, setModoFiltroReporte] = useState('ANUAL'); // 'ANUAL' | 'MES' | 'RANGO'
+  const [modoFiltroReporte, setModoFiltroReporte] = useState('GENERAL'); // 'GENERAL' | 'ANUAL' | 'MES' | 'RANGO'
   const [anioFiltroRep, setAnioFiltroRep] = useState(2026);
   const [mesFiltroRep, setMesFiltroRep] = useState(11);
   const [fechaInicioRep, setFechaInicioRep] = useState('2026-01-01');
@@ -386,17 +386,21 @@ export default function AdminDashboard({ alAbrirLogin }) {
   ];
 
   const obtenerEtiquetaPeriodoReporte = () => {
+    if (modoFiltroReporte === 'GENERAL') {
+      return 'Informe General (Todos los registros)';
+    }
     if (modoFiltroReporte === 'MES') {
       return `Mes de ${NOMBRES_MESES[Number(mesFiltroRep)] || mesFiltroRep} ${anioFiltroRep}`;
     }
     if (modoFiltroReporte === 'RANGO') {
       return `Del ${fechaInicioRep || 'Inicio'} al ${fechaFinRep || 'Fin'}`;
     }
-    return `Gestión Anual General ${anioFiltroRep}`;
+    return `Año ${anioFiltroRep}`;
   };
 
   const estaEnPeriodoFecha = (fechaStr) => {
-    if (!fechaStr) return true;
+    if (modoFiltroReporte === 'GENERAL') return true;
+    if (!fechaStr) return false;
     const f = String(fechaStr).slice(0, 10);
     if (modoFiltroReporte === 'ANUAL') {
       return f.startsWith(String(anioFiltroRep));
@@ -687,7 +691,7 @@ export default function AdminDashboard({ alAbrirLogin }) {
   ]);
 
   const fuenteMensualidades =
-    mensualidades && mensualidades.length > 0 && mensualidades.every((m) => m.estado === 'PAGADA')
+    mensualidades && mensualidades.length > 0
       ? mensualidades
       : MENSUALIDADES_RESPALDO_2026;
 
@@ -797,9 +801,22 @@ export default function AdminDashboard({ alAbrirLogin }) {
 
   const exportarPDF = (tipo) => {
     const etiquetaRango = obtenerEtiquetaPeriodoReporte();
+    const esFiltroActivo = modoFiltroReporte !== 'GENERAL';
+
+    // Filtrar también el histórico referencial según la fecha real de cada obra cuando hay filtro activo
+    const obrasHistoricasFiltradas = OBRAS_MAS_VENDIDAS_2026.filter((o) => {
+      if (!esFiltroActivo) return true;
+      const fechaRef = o.titulo.toLowerCase().includes('huntrix') ? '2026-05-16' : '2026-11-15';
+      return estaEnPeriodoFecha(fechaRef);
+    });
+
+    const totalMensFiltradas = mensualidadesFiltradasReporte
+      .filter((m) => m.estado === 'PAGADA')
+      .reduce((acc, m) => acc + Number(m.monto || 0), 0);
+    const cuotasPagadasFilt = mensualidadesFiltradasReporte.filter((m) => m.estado === 'PAGADA').length;
 
     if (tipo === 'ventas' || tipo === 'general') {
-      const filasObrasMasVendidas = OBRAS_MAS_VENDIDAS_2026.map((o) => [
+      const filasObrasMasVendidas = obrasHistoricasFiltradas.map((o) => [
         `${o.titulo} (VIP: ${o.sectores[0].vendidas} | Platea: ${o.sectores[1].vendidas} | Mezzanine: ${o.sectores[2].vendidas})`,
         o.periodo,
         o.teatro,
@@ -819,44 +836,87 @@ export default function AdminDashboard({ alAbrirLogin }) {
         f.asistentes,
         `Bs. ${f.ingresos}`,
       ]);
+
+      const bolHist = obrasHistoricasFiltradas.reduce((acc, o) => acc + o.totalVendidas, 0);
+      const ingHist = obrasHistoricasFiltradas.reduce((acc, o) => acc + o.totalRecaudacion, 0);
+      const bolSis = funcionesVentasFiltradas.reduce((acc, f) => acc + Number(f.boletos_vendidos || 0), 0);
+      const ingSis = funcionesVentasFiltradas.reduce((acc, f) => acc + Number(f.ingresos || 0), 0);
+      const totalBoletosPeriodo = bolHist + bolSis;
+      const totalIngresosPeriodo = ingHist + ingSis;
+
+      const vipBol = obrasHistoricasFiltradas.reduce((a, o) => a + o.sectores[0].vendidas, 0);
+      const platBol = obrasHistoricasFiltradas.reduce((a, o) => a + o.sectores[1].vendidas, 0) + bolSis;
+      const mezBol = obrasHistoricasFiltradas.reduce((a, o) => a + o.sectores[2].vendidas, 0);
+      const denom = Math.max(1, vipBol + platBol + mezBol);
+      const pVip = Number(((vipBol / denom) * 100).toFixed(1));
+      const pPlat = Number(((platBol / denom) * 100).toFixed(1));
+      const pMez = Number(Math.max(0, 100 - pVip - pPlat).toFixed(1));
+
+      const maxBarra = Math.max(1, totalIngresosPeriodo, totalMensFiltradas);
+      const itemsBarras = [
+        ...obrasHistoricasFiltradas.map((o, idx) => ({
+          etiqueta: o.titulo,
+          valorTexto: `Bs. ${o.totalRecaudacion.toLocaleString('es-BO')} (${o.totalVendidas} bol.)`,
+          porcentaje: Math.round((o.totalRecaudacion / maxBarra) * 100),
+          color: idx === 0 ? '#F59E0B' : '#38BDF8',
+        })),
+        ...funcionesVentasFiltradas.map((f) => ({
+          etiqueta: f.titulo,
+          valorTexto: `Bs. ${Number(f.ingresos || 0).toLocaleString('es-BO')} (${f.boletos_vendidos || 0} bol.)`,
+          porcentaje: Math.round((Number(f.ingresos || 0) / maxBarra) * 100),
+          color: '#A855F7',
+        })),
+        {
+          etiqueta: `Talleres Artísticos (${etiquetaRango})`,
+          valorTexto: `Bs. ${totalMensFiltradas.toLocaleString('es-BO')} (${cuotasPagadasFilt} cuotas)`,
+          porcentaje: Math.round((totalMensFiltradas / maxBarra) * 100),
+          color: '#10B981',
+        },
+      ];
+
       generarReportePDF({
         titulo:
           tipo === 'general'
-            ? `Reporte General Consolidado y Gráfico — ${etiquetaRango}`
-            : `1. Reporte Consolidado de Ventas de Boletería e Ingresos (${etiquetaRango})`,
-        subtitulo:
-          'Auditoría de recaudación por función, desglose VIP / Platea / Mezzanine (Teatro 16 de Julio) y gráficos estadísticos',
+            ? esFiltroActivo
+              ? `Reporte Consolidado — ${etiquetaRango}`
+              : 'Reporte General Consolidado y Gráfico'
+            : `1. Reporte de Ventas de Boletería e Ingresos (${etiquetaRango})`,
+        subtitulo: esFiltroActivo
+          ? `Registros filtrados exclusivamente para el período: ${etiquetaRango}`
+          : 'Auditoría general de recaudación por función, desglose VIP / Platea / Mezzanine y gráficos estadísticos',
         rangoFecha: etiquetaRango,
         kpis: [
-          { etiqueta: 'Boletos Vendidos', valor: (repVentas?.resumen?.total_boletos_vendidos || 1173).toLocaleString('es-BO') },
-          { etiqueta: 'Recaudación Taquilla', valor: `Bs. ${(repVentas?.resumen?.total_ingresos || 48090).toLocaleString('es-BO')}` },
-          { etiqueta: 'Recaudación Talleres', valor: 'Bs. 4.320 (Oct - Nov - Dic)' },
-          { etiqueta: 'Certificados por Niño', valor: '3 al Año (Mayo, Sept. y Dic.)' },
+          { etiqueta: 'Boletos Vendidos', valor: totalBoletosPeriodo.toLocaleString('es-BO') },
+          { etiqueta: 'Recaudación Taquilla', valor: `Bs. ${totalIngresosPeriodo.toLocaleString('es-BO')}` },
+          { etiqueta: 'Recaudación Talleres', valor: `Bs. ${totalMensFiltradas.toLocaleString('es-BO')} (${cuotasPagadasFilt} cuotas)` },
+          { etiqueta: 'Período Consultado', valor: etiquetaRango },
         ],
-        graficos: {
-          torta: {
-            titulo: 'Diagrama de Torta — Ventas por Sector (1.173 Boletos)',
-            gradiente: '#F59E0B 0% 34.1%, #38BDF8 34.1% 98.0%, #F43F5E 98.0% 100%',
-            items: [
-              { etiqueta: 'Sector VIP', valorTexto: '400 boletos (Bs. 28.000)', porcentaje: 34.1, color: '#F59E0B' },
-              { etiqueta: 'Sector Platea', valorTexto: '750 boletos (Bs. 19.610)', porcentaje: 63.9, color: '#38BDF8' },
-              { etiqueta: 'Sector Mezzanine', valorTexto: '23 boletos (Bs. 480)', porcentaje: 2.0, color: '#F43F5E' },
-            ],
-          },
-          barras: {
-            titulo: 'Diagrama de Barras — Recaudación por Obra y Talleres',
-            items: [
-              { etiqueta: 'No hay un cementerio para mí', valorTexto: 'Bs. 24.860 (613 bol.)', porcentaje: 95, color: '#F59E0B' },
-              { etiqueta: 'Show Huntrix (Mayo 2026)', valorTexto: 'Bs. 23.230 (560 bol.)', porcentaje: 89, color: '#38BDF8' },
-              { etiqueta: 'Talleres Artísticos (Oct-Nov-Dic)', valorTexto: 'Bs. 4.320 (24 cuotas)', porcentaje: 35, color: '#10B981' },
-            ],
-          },
-        },
+        graficos:
+          totalBoletosPeriodo > 0 || totalMensFiltradas > 0
+            ? {
+                torta:
+                  totalBoletosPeriodo > 0
+                    ? {
+                        titulo: `Diagrama de Torta — Ventas por Sector (${totalBoletosPeriodo.toLocaleString('es-BO')} Boletos)`,
+                        gradiente: `#F59E0B 0% ${pVip}%, #38BDF8 ${pVip}% ${(pVip + pPlat).toFixed(1)}%, #F43F5E ${(pVip + pPlat).toFixed(1)}% 100%`,
+                        items: [
+                          { etiqueta: 'Sector VIP', valorTexto: `${vipBol} boletos`, porcentaje: pVip, color: '#F59E0B' },
+                          { etiqueta: 'Sector Platea', valorTexto: `${platBol} boletos`, porcentaje: pPlat, color: '#38BDF8' },
+                          { etiqueta: 'Sector Mezzanine', valorTexto: `${mezBol} boletos`, porcentaje: pMez, color: '#F43F5E' },
+                        ],
+                      }
+                    : null,
+                barras: {
+                  titulo: `Diagrama de Barras — Recaudación (${etiquetaRango})`,
+                  items: itemsBarras,
+                },
+              }
+            : null,
         columnas: ['Obra y Desglose por Sector', 'Periodo / Fecha', 'Teatro / Sala', 'Vendidos', 'Gratuitos', 'Emitidos', 'Asistentes', 'Ingresos (Bs.)'],
         filas: [...filasObrasMasVendidas, ...filasSistema],
       });
     } else if (tipo === 'asistencia') {
-      const filasObras2026 = OBRAS_MAS_VENDIDAS_2026.map((o) => [
+      const filasObras2026 = obrasHistoricasFiltradas.map((o) => [
         o.titulo,
         o.periodo,
         o.teatro,
@@ -876,33 +936,19 @@ export default function AdminDashboard({ alAbrirLogin }) {
         `${a.porcentaje_ocupacion}%`,
         `${a.porcentaje_asistencia}%`,
       ]);
+      const totAsist =
+        obrasHistoricasFiltradas.reduce((a, o) => a + o.totalVendidas, 0) +
+        asistenciaFiltrada.reduce((a, x) => a + Number(x.asistentes || 0), 0);
       generarReportePDF({
         titulo: `2. Reporte de Ocupación y Asistencia en Sala (${etiquetaRango})`,
         subtitulo: 'Control de aforo, boletos emitidos y porcentaje de asistencia validada con escáner QR en puerta',
         rangoFecha: etiquetaRango,
         kpis: [
           { etiqueta: 'Funciones Evaluadas', valor: filasObras2026.length + filasAsist.length },
-          { etiqueta: 'Total Asistentes Validados', valor: '1.173 espectadores' },
-          { etiqueta: 'Ocupación Promedio 16 de Julio', valor: '90.2%' },
+          { etiqueta: 'Total Asistentes Validados', valor: `${totAsist.toLocaleString('es-BO')} espectadores` },
+          { etiqueta: 'Período Consultado', valor: etiquetaRango },
           { etiqueta: 'Efectividad Escáner QR', valor: '100%' },
         ],
-        graficos: {
-          torta: {
-            titulo: 'Diagrama de Torta — Ocupación de Sala por Obra',
-            gradiente: '#F59E0B 0% 52.3%, #38BDF8 52.3% 100%',
-            items: [
-              { etiqueta: 'No hay un cementerio para mí', valorTexto: '613 asistentes', porcentaje: 52.3, color: '#F59E0B' },
-              { etiqueta: 'Show Huntrix', valorTexto: '560 asistentes', porcentaje: 47.7, color: '#38BDF8' },
-            ],
-          },
-          barras: {
-            titulo: 'Diagrama de Barras — Aforo Ocupado en Teatro 16 de Julio',
-            items: [
-              { etiqueta: 'No hay un cementerio para mí (613/650)', valorTexto: '94.3% ocupación', porcentaje: 94.3, color: '#F59E0B' },
-              { etiqueta: 'Show Huntrix (560/650)', valorTexto: '86.2% ocupación', porcentaje: 86.2, color: '#38BDF8' },
-            ],
-          },
-        },
         columnas: ['Obra', 'Fecha / Periodo', 'Sala / Teatro', 'Capacidad', 'Emitidos', 'Asistentes', '% Ocupación', '% Asistencia'],
         filas: [...filasObras2026, ...filasAsist],
       });
@@ -2123,6 +2169,17 @@ export default function AdminDashboard({ alAbrirLogin }) {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
+                  onClick={() => setModoFiltroReporte('GENERAL')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                    modoFiltroReporte === 'GENERAL'
+                      ? 'bg-teatro-700 text-white border border-teatro-300/40'
+                      : 'bg-slate-950 text-slate-300 border border-slate-800 hover:text-white'
+                  }`}
+                >
+                  📊 Informe General
+                </button>
+                <button
+                  type="button"
                   onClick={() => setModoFiltroReporte('ANUAL')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
                     modoFiltroReporte === 'ANUAL'
@@ -2130,7 +2187,7 @@ export default function AdminDashboard({ alAbrirLogin }) {
                       : 'bg-slate-950 text-slate-300 border border-slate-800 hover:text-white'
                   }`}
                 >
-                  📆 General del Año
+                  📆 Por Año
                 </button>
                 <button
                   type="button"
@@ -2141,7 +2198,7 @@ export default function AdminDashboard({ alAbrirLogin }) {
                       : 'bg-slate-950 text-slate-300 border border-slate-800 hover:text-white'
                   }`}
                 >
-                  🗓️ Cualquier Mes
+                  🗓️ Por Mes
                 </button>
                 <button
                   type="button"
@@ -2157,7 +2214,8 @@ export default function AdminDashboard({ alAbrirLogin }) {
               </div>
             </div>
 
-            {/* Controles dinámicos según el modo elegido */}
+            {/* Controles dinámicos: SOLO se muestran si se activa un filtro (Año, Mes o Rango) */}
+            {modoFiltroReporte !== 'GENERAL' && (
             <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center gap-4 text-xs">
               {modoFiltroReporte === 'ANUAL' && (
                 <div className="flex items-center gap-2">
@@ -2226,6 +2284,7 @@ export default function AdminDashboard({ alAbrirLogin }) {
                 </>
               )}
             </div>
+            )}
           </div>
 
           {/* SECCIÓN DE REPORTES GRÁFICOS: DIAGRAMAS DE TORTA Y DIAGRAMAS DE BARRAS */}

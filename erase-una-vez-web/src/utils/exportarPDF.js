@@ -91,6 +91,8 @@ export function generarReportePDF({
           .join('')
       : `<tr><td colspan="${columnas.length}" style="text-align:center; padding: 20px;">Sin registros para mostrar</td></tr>`;
 
+  const logoUrl = `${window.location.origin}/logo-erase-una-vez.png`;
+
   const html = `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -280,9 +282,12 @@ export function generarReportePDF({
 </head>
 <body>
   <div class="header">
-    <div>
-      <h1 class="brand-title">🎭 COMPAÑÍA DE TEATRO "ÉRASE UNA VEZ"</h1>
-      <p class="brand-sub">Sede Sopocachi • Av. 20 de Octubre, Edif. Agustín Aspiazu • La Paz, Bolivia</p>
+    <div style="display:flex;align-items:center;gap:14px;">
+      <img src="${logoUrl}" alt="Logo Érase una Vez" style="height:58px;width:auto;object-fit:contain;border-radius:8px;" />
+      <div>
+        <h1 class="brand-title">COMPAÑÍA DE TEATRO "ÉRASE UNA VEZ"</h1>
+        <p class="brand-sub">Sede Sopocachi • Av. 20 de Octubre, Edif. Agustín Aspiazu • La Paz, Bolivia</p>
+      </div>
     </div>
     <div class="report-meta">
       <div><strong>Fecha de emisión:</strong> ${fechaEmision}</div>
@@ -347,6 +352,8 @@ export function generarCertificadoPDF(inscripcion) {
   const asistencia = inscripcion.asistencia_porcentaje || 100;
   const nota = inscripcion.nota_final || 95;
   const nivel = inscripcion.nivel_crecimiento || 'DESTACADO';
+
+  const logoUrl = `${window.location.origin}/logo-erase-una-vez.png`;
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -454,7 +461,8 @@ export function generarCertificadoPDF(inscripcion) {
   <div class="marco-exterior">
     <div class="marco-interior">
       <div>
-        <div class="institucion">🎭 Compañía de Teatro "Érase una Vez" • La Paz, Bolivia</div>
+        <img src="${logoUrl}" alt="Logo Compañía de Teatro Érase una Vez" style="height:68px;width:auto;object-fit:contain;margin:0 auto 6px;display:block;" />
+        <div class="institucion">Compañía de Teatro "Érase una Vez" • La Paz, Bolivia</div>
         <div class="titulo-cert">CERTIFICADO DE CULMINACIÓN</div>
         <div class="subtitulo-cert">Formación Artística y Escénica</div>
       </div>

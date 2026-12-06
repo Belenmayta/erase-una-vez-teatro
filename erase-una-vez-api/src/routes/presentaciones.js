@@ -65,8 +65,16 @@ function obtenerNombresSectoresSala(nombreSala = '') {
   };
 }
 
-// Calcula el sector y el precio de una butaca según su tipo_asiento en BD (o fila) y el tipo de sala
-function calcularSectorYPrecio(fila, precioBase, esMultiple, tipoAsiento = null, nombreSala = '') {
+// Calcula el sector y el precio de una butaca según su tipo_asiento en BD (o fila/pasillo) y el tipo de sala
+function calcularSectorYPrecio(
+  fila,
+  precioBase,
+  esMultiple,
+  tipoAsiento = null,
+  nombreSala = '',
+  numeroAsiento = null,
+  maxEnFila = 20
+) {
   const base = Number(precioBase) || 0;
   if (!esMultiple) {
     return {
@@ -77,6 +85,44 @@ function calcularSectorYPrecio(fila, precioBase, esMultiple, tipoAsiento = null,
   }
 
   const nombres = obtenerNombresSectoresSala(nombreSala);
+  const f = String(fila).toUpperCase();
+  const nSala = String(nombreSala || '').toLowerCase();
+
+  // Regla arquitectónica real del Teatro 16 de Julio (2 pasillos):
+  // Primeras 5 filas (A-E) del bloque CENTRAL = Platea VIP; costados de A-E = Platea;
+  // resto de planta baja = Platea; nivel superior (W-AF o GENERAL en filas altas) = Mezzanine.
+  if (nSala.includes('16 de julio')) {
+    const filasMezz = ['W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF'];
+    const esMezz =
+      filasMezz.includes(f) ||
+      (String(tipoAsiento || '').toUpperCase() === 'GENERAL' && !['A', 'B', 'C', 'D', 'E'].includes(f));
+    if (esMezz) {
+      return {
+        sector: 'MEZZANINE',
+        zona_nombre: nombres.MEZZANINE,
+        precio: base,
+      };
+    }
+
+    const num = Number(numeroAsiento) || 0;
+    const totalFila = Math.max(10, Number(maxEnFila) || 20);
+    const anchoCostado = Math.max(2, Math.floor(totalFila * 0.22));
+    const esCentral = num > anchoCostado && num <= totalFila - anchoCostado;
+
+    if (['A', 'B', 'C', 'D', 'E'].includes(f) && esCentral) {
+      return {
+        sector: 'VIP',
+        zona_nombre: 'Platea VIP Central',
+        precio: base + 20,
+      };
+    }
+    return {
+      sector: 'PLATEA',
+      zona_nombre: ['A', 'B', 'C', 'D', 'E'].includes(f) ? 'Platea Lateral' : nombres.PLATEA,
+      precio: base + 10,
+    };
+  }
+
   const tipo = String(tipoAsiento || '').toUpperCase();
 
   if (tipo === 'VIP') {
@@ -102,7 +148,6 @@ function calcularSectorYPrecio(fila, precioBase, esMultiple, tipoAsiento = null,
   }
 
   // Fallback por fila si no tuviera tipo_asiento
-  const f = String(fila).toUpperCase();
   if (f === 'A' || f === 'B' || f === 'C') {
     return {
       sector: 'VIP',
@@ -388,6 +433,12 @@ router.get('/:id/asientos', async (req, res, next) => {
       };
     });
 
+    // Calcular máximo de butacas por fila (necesario para pasillos reales en Teatro 16 de Julio)
+    const maxPorFila = {};
+    asientosRes.rows.forEach((a) => {
+      maxPorFila[a.fila] = Math.max(maxPorFila[a.fila] || 0, Number(a.numero) || 0);
+    });
+
     // 5. Combinar cada asiento con su estado_actual, su sector, precio_asiento y titular
     const asientosConEstado = asientosRes.rows.map((a) => {
       const infoSector = calcularSectorYPrecio(
@@ -395,7 +446,9 @@ router.get('/:id/asientos', async (req, res, next) => {
         precioBase,
         esMultiple,
         a.tipo,
-        presentacion.sala_nombre
+        presentacion.sala_nombre,
+        a.numero,
+        maxPorFila[a.fila]
       );
       const infoTitular = titularMap[a.id_asiento] || {};
       return {

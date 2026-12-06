@@ -289,18 +289,32 @@ export default function Home({ alCambiarPagina, alSeleccionarFuncion }) {
               </div>
             </div>
 
-            <div className="rounded-2xl overflow-hidden border border-teatro-300/30 bg-slate-950 p-2 shadow-xl h-64">
-              <iframe
-                title="Mapa Sede Sopocachi - Compañía de Teatro ÉRASE UNA VEZ"
-                src="https://www.google.com/maps?q=Calle+Agustin+Aspiazu+y+Av+20+de+Octubre,+Sopocachi,+La+Paz,+Bolivia&output=embed"
-                width="100%"
-                height="100%"
-                style={{ border: 0 }}
-                allowFullScreen=""
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-                className="rounded-xl"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="relative rounded-2xl overflow-hidden border border-teatro-300/30 bg-slate-950 shadow-xl h-64 group">
+                <img
+                  src="/galeria/edificio-agustin-aspiazu.jpg"
+                  alt="Edificio Agustín Aspiazu - Sede Cultural Sopocachi"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-3">
+                  <span className="text-[11px] font-bold text-oro-400 block">Edificio Agustín Aspiazu</span>
+                  <span className="text-[10px] text-slate-200">Planta Baja • Av. 20 de Octubre esq. Aspiazu</span>
+                </div>
+              </div>
+
+              <div className="rounded-2xl overflow-hidden border border-teatro-300/30 bg-slate-950 p-2 shadow-xl h-64">
+                <iframe
+                  title="Mapa Sede Sopocachi - Compañía de Teatro ÉRASE UNA VEZ"
+                  src="https://www.google.com/maps?q=Calle+Agustin+Aspiazu+y+Av+20+de+Octubre,+Sopocachi,+La+Paz,+Bolivia&output=embed"
+                  width="100%"
+                  height="100%"
+                  style={{ border: 0 }}
+                  allowFullScreen=""
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="rounded-xl"
+                />
+              </div>
             </div>
           </div>
         </div>

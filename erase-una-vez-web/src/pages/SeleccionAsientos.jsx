@@ -181,63 +181,106 @@ export default function SeleccionAsientos({ funcion, alVolver, alProcederPago, a
   const sectoresDisponibles = datosSala?.sectores || [];
   const tieneMultiplesSectores = sectoresDisponibles.length > 1;
 
-  // Agrupar asientos por sector y luego por fila
+  const nombreSalaActual =
+    datosSala?.presentacion?.nombre_sala || funcion.sala || 'Sala Teatral';
+  const capacidadSalaActual =
+    datosSala?.presentacion?.capacidad || datosSala?.asientos?.length || 100;
+  const esTeatro16Julio = nombreSalaActual.toLowerCase().includes('16 de julio');
+
+  // Agrupar asientos por sector y luego por fila (en Teatro 16 de Julio con filtro TODOS,
+  // Planta Baja combina Filas A-E VIP Central + Platea Lateral/General en la misma fila con 2 pasillos)
   const bloquesPorSector = [];
   if (datosSala?.asientos) {
-    const ordenSectores = tieneMultiplesSectores ? ['VIP', 'PLATEA', 'MEZZANINE'] : ['GENERAL'];
+    if (esTeatro16Julio && sectorFiltro === 'TODOS') {
+      const niveles = [
+        {
+          codigo: 'PLANTA_BAJA',
+          nombre: 'Planta Baja — Platea VIP Central (Filas A–E) y Platea (Costados y Filas F+)',
+          precio: Number(sectoresDisponibles.find((s) => s.codigo === 'PLATEA')?.precio || funcion.precio),
+          asientos: datosSala.asientos.filter((a) => (a.sector || 'PLATEA') !== 'MEZZANINE'),
+        },
+        {
+          codigo: 'MEZZANINE',
+          nombre: 'Nivel Superior — Mezzanine',
+          precio: Number(sectoresDisponibles.find((s) => s.codigo === 'MEZZANINE')?.precio || funcion.precio),
+          asientos: datosSala.asientos.filter((a) => a.sector === 'MEZZANINE'),
+        },
+      ];
 
-    ordenSectores.forEach((codigoSector) => {
-      if (sectorFiltro !== 'TODOS' && sectorFiltro !== codigoSector) return;
-
-      const asientosDelSector = datosSala.asientos.filter(
-        (a) => (a.sector || 'GENERAL') === codigoSector
-      );
-      if (asientosDelSector.length === 0) return;
-
-      const filasMap = {};
-      asientosDelSector.forEach((a) => {
-        if (!filasMap[a.fila]) filasMap[a.fila] = [];
-        filasMap[a.fila].push(a);
+      niveles.forEach((niv) => {
+        if (niv.asientos.length === 0) return;
+        const filasMap = {};
+        niv.asientos.forEach((a) => {
+          if (!filasMap[a.fila]) filasMap[a.fila] = [];
+          filasMap[a.fila].push(a);
+        });
+        const filasOrdenadas = Object.keys(filasMap).sort(
+          (a, b) => a.length - b.length || a.localeCompare(b)
+        );
+        filasOrdenadas.forEach((f) => filasMap[f].sort((a, b) => a.numero - b.numero));
+        const rangoFilas =
+          filasOrdenadas.length > 1
+            ? `Filas ${filasOrdenadas[0]} - ${filasOrdenadas[filasOrdenadas.length - 1]}`
+            : `Fila ${filasOrdenadas[0] || ''}`;
+        bloquesPorSector.push({
+          ...niv,
+          rangoFilas,
+          totalButacasSector: niv.asientos.length,
+          filasOrdenadas,
+          filasMap,
+        });
       });
+    } else {
+      const ordenSectores = tieneMultiplesSectores ? ['VIP', 'PLATEA', 'MEZZANINE'] : ['GENERAL'];
 
-      const filasOrdenadas = Object.keys(filasMap).sort(
-        (a, b) => a.length - b.length || a.localeCompare(b)
-      );
-      filasOrdenadas.forEach((f) => {
-        filasMap[f].sort((a, b) => a.numero - b.numero);
+      ordenSectores.forEach((codigoSector) => {
+        if (sectorFiltro !== 'TODOS' && sectorFiltro !== codigoSector) return;
+
+        const asientosDelSector = datosSala.asientos.filter(
+          (a) => (a.sector || 'GENERAL') === codigoSector
+        );
+        if (asientosDelSector.length === 0) return;
+
+        const filasMap = {};
+        asientosDelSector.forEach((a) => {
+          if (!filasMap[a.fila]) filasMap[a.fila] = [];
+          filasMap[a.fila].push(a);
+        });
+
+        const filasOrdenadas = Object.keys(filasMap).sort(
+          (a, b) => a.length - b.length || a.localeCompare(b)
+        );
+        filasOrdenadas.forEach((f) => {
+          filasMap[f].sort((a, b) => a.numero - b.numero);
+        });
+
+        const rangoFilas =
+          filasOrdenadas.length > 1
+            ? `Filas ${filasOrdenadas[0]} - ${filasOrdenadas[filasOrdenadas.length - 1]}`
+            : `Fila ${filasOrdenadas[0] || ''}`;
+
+        const infoSector = sectoresDisponibles.find((s) => s.codigo === codigoSector) || {
+          codigo: codigoSector,
+          nombre: codigoSector === 'GENERAL' ? 'Sector General' : `Sector ${codigoSector}`,
+          precio: Number(asientosDelSector[0]?.precio_asiento || funcion.precio),
+          filas: rangoFilas,
+        };
+
+        bloquesPorSector.push({
+          ...infoSector,
+          rangoFilas,
+          totalButacasSector: asientosDelSector.length,
+          filasOrdenadas,
+          filasMap,
+        });
       });
-
-      const rangoFilas =
-        filasOrdenadas.length > 1
-          ? `Filas ${filasOrdenadas[0]} - ${filasOrdenadas[filasOrdenadas.length - 1]}`
-          : `Fila ${filasOrdenadas[0] || ''}`;
-
-      const infoSector = sectoresDisponibles.find((s) => s.codigo === codigoSector) || {
-        codigo: codigoSector,
-        nombre: codigoSector === 'GENERAL' ? 'Sector General' : `Sector ${codigoSector}`,
-        precio: Number(asientosDelSector[0]?.precio_asiento || funcion.precio),
-        filas: rangoFilas,
-      };
-
-      bloquesPorSector.push({
-        ...infoSector,
-        rangoFilas,
-        totalButacasSector: asientosDelSector.length,
-        filasOrdenadas,
-        filasMap,
-      });
-    });
+    }
   }
 
   // Calcular total sumando el precio de cada asiento según su sector (VIP, Platea, Mezzanine o General)
   const totalPagar = asientosSeleccionados
     .reduce((acc, a) => acc + Number(a.precio_asiento || funcion.precio || 0), 0)
     .toFixed(2);
-
-  const nombreSalaActual =
-    datosSala?.presentacion?.nombre_sala || funcion.sala || 'Sala Teatral';
-  const capacidadSalaActual =
-    datosSala?.presentacion?.capacidad || datosSala?.asientos?.length || 100;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -482,69 +525,92 @@ export default function SeleccionAsientos({ funcion, alVolver, alProcederPago, a
                         <span className="font-extrabold">Bs. {Number(bloque.precio).toFixed(0)}</span>
                       </div>
 
-                      {/* Filas del sector */}
-                      {bloque.filasOrdenadas.map((letraFila) => (
-                        <div key={letraFila} className="flex items-center gap-2">
-                          <span className="w-6 text-center text-xs font-bold text-slate-400">
-                            {letraFila}
-                          </span>
+                      {/* Filas del sector (con 2 pasillos visuales en Teatro 16 de Julio) */}
+                      {bloque.filasOrdenadas.map((letraFila) => {
+                        const filaAsientos = bloque.filasMap[letraFila];
+                        const totalEnFila = filaAsientos.length;
+                        const mostrarDosPasillos = esTeatro16Julio && totalEnFila >= 12;
+                        const corteIzq = Math.max(2, Math.floor(totalEnFila * 0.22));
+                        const corteDer = totalEnFila - corteIzq;
 
-                          <div className="flex items-center gap-1.5">
-                            {bloque.filasMap[letraFila].map((asiento) => {
-                              const seleccionado = asientosSeleccionados.some(
-                                (a) => a.id_asiento === asiento.id_asiento
-                              );
-                              const estado = asiento.estado_actual;
-                              const esMioBloqueado =
-                                usuario &&
-                                estado !== 'DISPONIBLE' &&
-                                Number(asiento.id_usuario_titular) === Number(usuario.id);
+                        return (
+                          <div key={letraFila} className="flex items-center gap-2">
+                            <span className="w-6 text-center text-xs font-bold text-slate-400">
+                              {letraFila}
+                            </span>
 
-                              let claseColor = estilo.butacaDisponible;
+                            <div className="flex items-center gap-1.5">
+                              {filaAsientos.map((asiento, idxAsiento) => {
+                                const seleccionado = asientosSeleccionados.some(
+                                  (a) => a.id_asiento === asiento.id_asiento
+                                );
+                                const estado = asiento.estado_actual;
+                                const esMioBloqueado =
+                                  usuario &&
+                                  estado !== 'DISPONIBLE' &&
+                                  Number(asiento.id_usuario_titular) === Number(usuario.id);
 
-                              if (seleccionado) {
-                                claseColor =
-                                  'bg-oro-400 text-slate-950 font-extrabold border-oro-300 ring-2 ring-oro-400 scale-110 shadow-[0_0_15px_rgba(245,158,11,0.6)]';
-                              } else if (esMioBloqueado) {
-                                claseColor =
-                                  'bg-cyan-600/80 hover:bg-cyan-500 text-white font-extrabold border-cyan-300 ring-2 ring-cyan-400/60 cursor-pointer hover:scale-110';
-                              } else if (estado === 'RESERVADO') {
-                                claseColor =
-                                  'bg-amber-600/60 border-amber-500 text-amber-200 cursor-not-allowed opacity-75';
-                              } else if (estado === 'GRATUITO') {
-                                claseColor =
-                                  'bg-purple-900/80 border-purple-600 text-purple-200 cursor-not-allowed opacity-75';
-                              } else if (estado === 'OCUPADO' || estado === 'VENDIDO') {
-                                claseColor =
-                                  'bg-slate-950 border-slate-900 text-slate-600 cursor-not-allowed opacity-30';
-                              }
+                                const estiloAsiento =
+                                  ESTILOS_SECTOR[asiento.sector] || estilo;
+                                let claseColor = estiloAsiento.butacaDisponible;
 
-                              return (
-                                <button
-                                  key={asiento.id_asiento}
-                                  type="button"
-                                  title={
-                                    esMioBloqueado
-                                      ? `Tu Butaca Bloqueada ${asiento.fila}-${asiento.numero} — Haz clic para desbloquear y quitar/editar`
-                                      : `Butaca ${asiento.fila}-${asiento.numero} (${
-                                          asiento.zona || bloque.nombre
-                                        }) - Bs. ${asiento.precio_asiento || bloque.precio}`
-                                  }
-                                  onClick={() => toggleAsiento(asiento)}
-                                  disabled={estado !== 'DISPONIBLE' && !esMioBloqueado}
-                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[10px] sm:text-xs font-bold border transition-all duration-150 flex items-center justify-center ${claseColor}`}
-                                >
-                                  {asiento.numero}
-                                </button>
-                              );
-                            })}
+                                if (seleccionado) {
+                                  claseColor =
+                                    'bg-oro-400 text-slate-950 font-extrabold border-oro-300 ring-2 ring-oro-400 scale-110 shadow-[0_0_15px_rgba(245,158,11,0.6)]';
+                                } else if (esMioBloqueado) {
+                                  claseColor =
+                                    'bg-cyan-600/80 hover:bg-cyan-500 text-white font-extrabold border-cyan-300 ring-2 ring-cyan-400/60 cursor-pointer hover:scale-110';
+                                } else if (estado === 'RESERVADO') {
+                                  claseColor =
+                                    'bg-amber-600/60 border-amber-500 text-amber-200 cursor-not-allowed opacity-75';
+                                } else if (estado === 'GRATUITO') {
+                                  claseColor =
+                                    'bg-purple-900/80 border-purple-600 text-purple-200 cursor-not-allowed opacity-75';
+                                } else if (estado === 'OCUPADO' || estado === 'VENDIDO') {
+                                  claseColor =
+                                    'bg-slate-950 border-slate-900 text-slate-600 cursor-not-allowed opacity-30';
+                                }
+
+                                const esPasillo =
+                                  mostrarDosPasillos &&
+                                  (idxAsiento === corteIzq || idxAsiento === corteDer);
+
+                                return (
+                                  <React.Fragment key={asiento.id_asiento}>
+                                    {esPasillo && (
+                                      <div
+                                        className="w-5 sm:w-7 flex items-center justify-center text-[8px] text-slate-600 font-bold select-none"
+                                        title="Pasillo"
+                                      >
+                                        │
+                                      </div>
+                                    )}
+                                    <button
+                                      type="button"
+                                      title={
+                                        esMioBloqueado
+                                          ? `Tu Butaca Bloqueada ${asiento.fila}-${asiento.numero} — Haz clic para desbloquear y quitar/editar`
+                                          : `Butaca ${asiento.fila}-${asiento.numero} (${
+                                              asiento.zona || bloque.nombre
+                                            }) - Bs. ${asiento.precio_asiento || bloque.precio}`
+                                      }
+                                      onClick={() => toggleAsiento(asiento)}
+                                      disabled={estado !== 'DISPONIBLE' && !esMioBloqueado}
+                                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[10px] sm:text-xs font-bold border transition-all duration-150 flex items-center justify-center ${claseColor}`}
+                                    >
+                                      {asiento.numero}
+                                    </button>
+                                  </React.Fragment>
+                                );
+                              })}
+                            </div>
+
+                            <span className="w-6 text-center text-xs font-bold text-slate-400">
+                              {letraFila}
+                            </span>
                           </div>
-
-                          <span className="w-6 text-center text-xs font-bold text-slate-400">
-                            {letraFila}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   );
                 })}
