@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { guardarCorreoEstudianteLocal } from '../utils/correosLocales';
 import {
   GraduationCap,
   Calendar,
@@ -269,17 +270,21 @@ export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
       if (modoNuevoEstudiante) {
         const edadFinal = calcularEdadExacta(fechaNacimiento);
         const esMenorFinal = edadFinal !== null && edadFinal < 18;
+        const correoFinalEst = correoEstudiante.trim() || usuario?.correo || null;
         const nuevo = await api.crearEstudiante({
           nombres: nombres.trim(),
           apellidos: apellidos.trim(),
           ci: ci.trim() || null,
           fecha_nacimiento: fechaNacimiento,
           telefono: telefono.trim() || (esMenorFinal ? tutorTelefono.trim() : ''),
-          correo: correoEstudiante.trim() || usuario?.correo || null,
+          correo: correoFinalEst,
           tutor_nombre: esMenorFinal ? tutorNombre.trim() || null : null,
           tutor_telefono: esMenorFinal ? tutorTelefono.trim() || telefono.trim() || null : null,
         });
         idEst = nuevo.id_estudiante;
+        if (correoFinalEst) {
+          guardarCorreoEstudianteLocal(idEst, nombres.trim(), apellidos.trim(), correoFinalEst);
+        }
       }
 
       await api.inscribirEstudiante(cursoSeleccionado.id_curso, idEst);

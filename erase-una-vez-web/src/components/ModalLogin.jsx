@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api';
+import { validarDominioCorreoLocal } from '../utils/correosLocales';
 import {
   X,
   LogIn,
@@ -98,6 +99,17 @@ export default function ModalLogin({ abierto, alCerrar }) {
       });
       return true;
     } catch (err) {
+      if (err?.status === 404 || /ruta no encontrada/i.test(err?.message || '')) {
+        const localRes = validarDominioCorreoLocal(limpio);
+        if (localRes.valido) {
+          setEstadoCorreo({
+            valido: true,
+            mensaje: localRes.mensaje,
+            servidor_mx: localRes.dominio,
+          });
+          return true;
+        }
+      }
       setEstadoCorreo({
         valido: false,
         mensaje: err.message || 'El dominio del correo no existe o no es válido.',
@@ -172,22 +184,39 @@ export default function ModalLogin({ abierto, alCerrar }) {
           return;
         }
 
-        const res = await api.solicitarCodigoRegistro({
-          nombres: nombres.trim(),
-          apellidos: apellidos.trim(),
-          ci: ci.trim(),
-          correo: correo.trim().toLowerCase(),
-          telefono: telefono.trim(),
-          contrasena,
-        });
+        try {
+          const res = await api.solicitarCodigoRegistro({
+            nombres: nombres.trim(),
+            apellidos: apellidos.trim(),
+            ci: ci.trim(),
+            correo: correo.trim().toLowerCase(),
+            telefono: telefono.trim(),
+            contrasena,
+          });
 
-        setCodigoRegistroDemo(res.codigo_verificacion_demo || '');
-        setCodigoRegistro('');
-        setModo('verificar_registro');
-        setMensajeExito(
-          res.mensaje ||
-            'Correo verificado por DNS MX. Ingresa el código de 6 dígitos para activar tu cuenta.'
-        );
+          setCodigoRegistroDemo(res.codigo_verificacion_demo || '');
+          setCodigoRegistro('');
+          setModo('verificar_registro');
+          setMensajeExito(
+            res.mensaje ||
+              'Correo verificado por DNS MX. Ingresa el código de 6 dígitos para activar tu cuenta.'
+          );
+        } catch (errSol) {
+          // Si el backend en la nube aún no tiene la ruta /auth/solicitar-codigo-registro (404), registrar directamente
+          if (errSol?.status === 404 || /ruta no encontrada/i.test(errSol?.message || '')) {
+            await registro({
+              nombres: nombres.trim(),
+              apellidos: apellidos.trim(),
+              ci: ci.trim(),
+              correo: correo.trim().toLowerCase(),
+              telefono: telefono.trim(),
+              contrasena,
+            });
+            alCerrar();
+            return;
+          }
+          throw errSol;
+        }
       } catch (err) {
         setError(err.message || 'Error al verificar los datos de registro');
       } finally {

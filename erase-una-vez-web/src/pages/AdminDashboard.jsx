@@ -3,6 +3,11 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { generarReportePDF, generarCertificadoPDF } from '../utils/exportarPDF';
 import {
+  construirEnlacesCorreo,
+  construirRecordatorioCliente,
+  resolverCorreoMensualidad,
+} from '../utils/correosLocales';
+import {
   LayoutDashboard,
   Calendar,
   Film,
@@ -690,10 +695,14 @@ export default function AdminDashboard({ alAbrirLogin }) {
     },
   ]);
 
-  const fuenteMensualidades =
+  const fuenteMensualidades = (
     mensualidades && mensualidades.length > 0
       ? mensualidades
-      : MENSUALIDADES_RESPALDO_2026;
+      : MENSUALIDADES_RESPALDO_2026
+  ).map((m) => ({
+    ...m,
+    estudiante_correo: m.estudiante_correo || resolverCorreoMensualidad(m),
+  }));
 
   const mensualidadesFiltradasReporte = fuenteMensualidades.filter((m) => {
     if (modoFiltroReporte === 'ANUAL') {
@@ -718,7 +727,7 @@ export default function AdminDashboard({ alAbrirLogin }) {
 
   const enriquecerConRespaldo = (lista) => {
     if (!lista || lista.length === 0) return ALUMNOS_RESPALDO_2026;
-    return ALUMNOS_RESPALDO_2026.map((resp) => {
+    const baseEnriquecida = ALUMNOS_RESPALDO_2026.map((resp) => {
       const encontrado = lista.find(
         (p) =>
           Number(p.id_inscripcion) === Number(resp.id_inscripcion) ||
@@ -749,6 +758,14 @@ export default function AdminDashboard({ alAbrirLogin }) {
         certificados_ciclos: resp.certificados_ciclos,
       };
     });
+    // Conservar también a todos los estudiantes nuevos registrados en la BD
+    lista.forEach((p) => {
+      const yaExiste = baseEnriquecida.some(
+        (b) => Number(b.id_inscripcion) === Number(p.id_inscripcion)
+      );
+      if (!yaExiste) baseEnriquecida.push(p);
+    });
+    return baseEnriquecida;
   };
 
   const participantesTalleres = enriquecerConRespaldo(repTalleres?.participantes);
@@ -1062,15 +1079,31 @@ export default function AdminDashboard({ alAbrirLogin }) {
   };
 
   const enviarRecordatorioDesdeAdmin = async (m) => {
+    const localRec = construirRecordatorioCliente(m);
     try {
       const res = await api.enviarRecordatorioCorreo(m.id_mensualidad);
+      const notif = res?.notificacion || localRec;
+      const correoFinal = notif.correo_destino || localRec.correo_destino || '';
+      const enlaces = construirEnlacesCorreo({
+        correoDestino: correoFinal,
+        asunto: notif.asunto || localRec.asunto,
+        cuerpo: notif.cuerpo || localRec.cuerpo,
+        telefono: m.tutor_telefono || m.estudiante_telefono || '',
+      });
       setModalCorreoAdmin({
-        ...res.notificacion,
+        ...notif,
+        correo_destino: correoFinal,
+        telefono_destino: m.tutor_telefono || m.estudiante_telefono || '',
+        ...enlaces,
         estudiante: `${m.estudiante_nombres} ${m.estudiante_apellidos}`,
       });
       cargarDatos();
-    } catch (err) {
-      mostrarNotif('error', err.message || 'No se pudo generar el correo de recordatorio');
+    } catch {
+      // Si el backend en la nube aún no publicó la ruta /recordatorio-correo (404), generar el correo en cliente
+      setModalCorreoAdmin({
+        ...localRec,
+        estudiante: `${m.estudiante_nombres} ${m.estudiante_apellidos}`,
+      });
     }
   };
 
@@ -2902,10 +2935,29 @@ export default function AdminDashboard({ alAbrirLogin }) {
               </button>
             </div>
             <div className="space-y-3 text-xs">
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800">
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
                 <div>
-                  <span className="text-slate-400">Para: </span>
-                  <strong className="text-sky-400">{modalCorreoAdmin.correo_destino || 'Sin correo'}</strong>
+                  <label className="block text-slate-400 mb-1">Para (correo electrónico del destinatario):</label>
+                  <input
+                    type="email"
+                    value={modalCorreoAdmin.correo_destino || ''}
+                    onChange={(e) => {
+                      const nuevoCorreo = e.target.value;
+                      const enlaces = construirEnlacesCorreo({
+                        correoDestino: nuevoCorreo,
+                        asunto: modalCorreoAdmin.asunto,
+                        cuerpo: modalCorreoAdmin.cuerpo,
+                        telefono: modalCorreoAdmin.telefono_destino || '',
+                      });
+                      setModalCorreoAdmin({
+                        ...modalCorreoAdmin,
+                        correo_destino: nuevoCorreo,
+                        ...enlaces,
+                      });
+                    }}
+                    placeholder="Ej. correo@gmail.com"
+                    className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-sky-300 font-semibold focus:outline-none focus:border-oro-400"
+                  />
                 </div>
                 <div>
                   <span className="text-slate-400">Asunto: </span>
@@ -2918,22 +2970,30 @@ export default function AdminDashboard({ alAbrirLogin }) {
                 value={modalCorreoAdmin.cuerpo}
                 className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-slate-200 text-xs"
               />
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <a
+                  href={modalCorreoAdmin.gmail_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2.5 px-3 bg-red-600 hover:bg-red-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
+                >
+                  <Mail className="w-3.5 h-3.5" /> Abrir en Gmail
+                </a>
                 <a
                   href={modalCorreoAdmin.mailto_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
+                  className="py-2.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
                 >
-                  <Send className="w-3.5 h-3.5" /> Abrir en Cliente de Correo
+                  <Send className="w-3.5 h-3.5" /> App de Correo
                 </a>
                 <a
                   href={modalCorreoAdmin.whatsapp_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
+                  className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" /> Enviar por WhatsApp
+                  <ExternalLink className="w-3.5 h-3.5" /> WhatsApp
                 </a>
               </div>
             </div>

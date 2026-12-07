@@ -3,6 +3,12 @@ import { api } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { generarReportePDF, generarCertificadoPDF } from '../utils/exportarPDF';
 import {
+  construirEnlacesCorreo,
+  construirRecordatorioCliente,
+  guardarCorreoEstudianteLocal,
+  resolverCorreoMensualidad,
+} from '../utils/correosLocales';
+import {
   GraduationCap,
   User,
   Plus,
@@ -522,10 +528,12 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
         },
       ]);
 
-      const mensualidadesFinales =
-        listaMensApi.length >= 24 && listaMensApi.every((m) => m.estado === 'PAGADA')
-          ? listaMensApi
-          : mensualidadesBase;
+      const mensualidadesFinales = (
+        listaMensApi.length > 0 ? listaMensApi : mensualidadesBase
+      ).map((m) => ({
+        ...m,
+        estudiante_correo: m.estudiante_correo || resolverCorreoMensualidad(m),
+      }));
 
       setEstudiantes(estudiantesCompletos);
       setInscripciones(inscripcionesCompletas);
@@ -561,6 +569,9 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
         tutor_nombre: tutorNombre,
         tutor_telefono: tutorTelefono,
       });
+      if (correo && correo.trim()) {
+        guardarCorreoEstudianteLocal(nuevo?.id_estudiante, nombres, apellidos, correo);
+      }
 
       if (idCursoInicial) {
         await api.inscribirEstudiante(Number(idCursoInicial), nuevo.id_estudiante);
@@ -665,18 +676,39 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
   };
 
   const generarRecordatorioIndividual = async (m) => {
+    const localRec = construirRecordatorioCliente(m);
     try {
       const res = await api.enviarRecordatorioCorreo(m.id_mensualidad);
+      const notif = res?.notificacion || localRec;
+      const correoFinal = notif.correo_destino || localRec.correo_destino || '';
+      const enlaces = construirEnlacesCorreo({
+        correoDestino: correoFinal,
+        asunto: notif.asunto || localRec.asunto,
+        cuerpo: notif.cuerpo || localRec.cuerpo,
+        telefono: m.tutor_telefono || m.estudiante_telefono || '',
+      });
       setModalCorreo({
-        notificacion: res.notificacion,
+        notificacion: {
+          ...notif,
+          correo_destino: correoFinal,
+          telefono_destino: m.tutor_telefono || m.estudiante_telefono || '',
+          ...enlaces,
+        },
         estudiante: `${m.estudiante_nombres} ${m.estudiante_apellidos}`,
         curso: m.curso_nombre,
         periodo: `${m.mes}/${m.anio}`,
         monto: m.monto,
       });
       cargarDatos();
-    } catch (err) {
-      setError(err.message || 'Error al generar el correo de recordatorio');
+    } catch {
+      // Si el backend en la nube aún no tiene la ruta /recordatorio-correo (404), generar el correo en cliente
+      setModalCorreo({
+        notificacion: localRec,
+        estudiante: `${m.estudiante_nombres} ${m.estudiante_apellidos}`,
+        curso: m.curso_nombre,
+        periodo: `${m.mes}/${m.anio}`,
+        monto: m.monto,
+      });
     }
   };
 
@@ -690,8 +722,21 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
       } else {
         notificar('Todos los estudiantes están al día con sus pagos.');
       }
-    } catch (err) {
-      setError(err.message || 'Error al generar recordatorios masivos');
+    } catch {
+      const pendientes = mensualidades.filter((m) => m.estado === 'PENDIENTE');
+      if (pendientes.length > 0) {
+        const generados = pendientes.map((m) => ({
+          ...construirRecordatorioCliente(m),
+          estudiante: `${m.estudiante_nombres} ${m.estudiante_apellidos}`,
+          curso: m.curso_nombre,
+          periodo: `${m.mes}/${m.anio}`,
+          monto: m.monto,
+        }));
+        setModalMasivo(generados);
+        notificar(`Se prepararon ${generados.length} recordatorios de pago pendientes.`);
+      } else {
+        notificar('Todos los estudiantes están al día con sus pagos.');
+      }
     }
   };
 
@@ -1627,12 +1672,32 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-1">
+              <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
                 <div>
-                  <span className="text-slate-400">Para: </span>
-                  <strong className="text-sky-400">
-                    {modalCorreo.notificacion.correo_destino || 'Correo no registrado (puede enviarse por WhatsApp o ingresar correo en su cliente)'}
-                  </strong>
+                  <label className="block text-slate-400 mb-1">Para (correo electrónico del destinatario):</label>
+                  <input
+                    type="email"
+                    value={modalCorreo.notificacion.correo_destino || ''}
+                    onChange={(e) => {
+                      const nuevoCorreo = e.target.value;
+                      const enlaces = construirEnlacesCorreo({
+                        correoDestino: nuevoCorreo,
+                        asunto: modalCorreo.notificacion.asunto,
+                        cuerpo: modalCorreo.notificacion.cuerpo,
+                        telefono: modalCorreo.notificacion.telefono_destino || '',
+                      });
+                      setModalCorreo({
+                        ...modalCorreo,
+                        notificacion: {
+                          ...modalCorreo.notificacion,
+                          correo_destino: nuevoCorreo,
+                          ...enlaces,
+                        },
+                      });
+                    }}
+                    placeholder="Ej. correo@gmail.com"
+                    className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-sky-300 font-semibold focus:outline-none focus:border-oro-400"
+                  />
                 </div>
                 <div>
                   <span className="text-slate-400">Asunto: </span>
@@ -1647,14 +1712,23 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
                 className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-slate-200 font-sans text-xs leading-relaxed"
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+                <a
+                  href={modalCorreo.notificacion.gmail_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2.5 px-3 bg-red-600 hover:bg-red-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
+                >
+                  <Mail className="w-3.5 h-3.5" /> Abrir en Gmail
+                </a>
+
                 <a
                   href={modalCorreo.notificacion.mailto_url}
                   target="_blank"
                   rel="noreferrer"
                   className="py-2.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
                 >
-                  <Send className="w-3.5 h-3.5" /> Abrir en Correo
+                  <Send className="w-3.5 h-3.5" /> App Correo
                 </a>
 
                 <a
@@ -1663,7 +1737,7 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
                   rel="noreferrer"
                   className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-center flex items-center justify-center gap-1.5"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" /> Enviar WhatsApp
+                  <ExternalLink className="w-3.5 h-3.5" /> WhatsApp
                 </a>
 
                 <button
@@ -1676,7 +1750,7 @@ export default function MisEstudiantes({ alAbrirLogin, alIrACursos }) {
                   }}
                   className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold flex items-center justify-center gap-1.5"
                 >
-                  <Copy className="w-3.5 h-3.5" /> Copiar Texto
+                  <Copy className="w-3.5 h-3.5" /> Copiar
                 </button>
               </div>
             </div>
