@@ -187,23 +187,54 @@ export default function SeleccionAsientos({ funcion, alVolver, alProcederPago, a
     datosSala?.presentacion?.capacidad || datosSala?.asientos?.length || 100;
   const esTeatro16Julio = nombreSalaActual.toLowerCase().includes('16 de julio');
 
+  // Normalizar sectores en cliente para Teatro 16 de Julio (2 pasillos: 5 primeras filas A-E centrales = VIP, costados = Platea)
+  const asientosNormalizados = React.useMemo(() => {
+    const lista = datosSala?.asientos || [];
+    if (!esTeatro16Julio) return lista;
+    const maxPorFila = {};
+    lista.forEach((a) => {
+      maxPorFila[a.fila] = Math.max(maxPorFila[a.fila] || 0, Number(a.numero) || 0);
+    });
+    const precioBaseFn = Number(datosSala?.presentacion?.precio || funcion?.precio || 40);
+    const filasMezz = ['W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF'];
+    return lista.map((a) => {
+      const f = String(a.fila || '').toUpperCase();
+      if (filasMezz.includes(f) || a.sector === 'MEZZANINE') {
+        return { ...a, sector: 'MEZZANINE', zona: 'Mezzanine', precio_asiento: precioBaseFn };
+      }
+      const totalF = Math.max(10, maxPorFila[a.fila] || 20);
+      const anchoCostado = Math.max(2, Math.floor(totalF * 0.22));
+      const num = Number(a.numero) || 0;
+      const esCentral = num > anchoCostado && num <= totalF - anchoCostado;
+      if (['A', 'B', 'C', 'D', 'E'].includes(f) && esCentral) {
+        return { ...a, sector: 'VIP', zona: 'Platea VIP Central', precio_asiento: precioBaseFn + 20 };
+      }
+      return {
+        ...a,
+        sector: 'PLATEA',
+        zona: ['A', 'B', 'C', 'D', 'E'].includes(f) ? 'Platea Lateral' : 'Platea',
+        precio_asiento: precioBaseFn + 10,
+      };
+    });
+  }, [datosSala, esTeatro16Julio, funcion?.precio]);
+
   // Agrupar asientos por sector y luego por fila (en Teatro 16 de Julio con filtro TODOS,
   // Planta Baja combina Filas A-E VIP Central + Platea Lateral/General en la misma fila con 2 pasillos)
   const bloquesPorSector = [];
-  if (datosSala?.asientos) {
+  if (asientosNormalizados.length > 0) {
     if (esTeatro16Julio && sectorFiltro === 'TODOS') {
       const niveles = [
         {
           codigo: 'PLANTA_BAJA',
           nombre: 'Planta Baja — Platea VIP Central (Filas A–E) y Platea (Costados y Filas F+)',
           precio: Number(sectoresDisponibles.find((s) => s.codigo === 'PLATEA')?.precio || funcion.precio),
-          asientos: datosSala.asientos.filter((a) => (a.sector || 'PLATEA') !== 'MEZZANINE'),
+          asientos: asientosNormalizados.filter((a) => (a.sector || 'PLATEA') !== 'MEZZANINE'),
         },
         {
           codigo: 'MEZZANINE',
           nombre: 'Nivel Superior — Mezzanine',
           precio: Number(sectoresDisponibles.find((s) => s.codigo === 'MEZZANINE')?.precio || funcion.precio),
-          asientos: datosSala.asientos.filter((a) => a.sector === 'MEZZANINE'),
+          asientos: asientosNormalizados.filter((a) => a.sector === 'MEZZANINE'),
         },
       ];
 
@@ -236,7 +267,7 @@ export default function SeleccionAsientos({ funcion, alVolver, alProcederPago, a
       ordenSectores.forEach((codigoSector) => {
         if (sectorFiltro !== 'TODOS' && sectorFiltro !== codigoSector) return;
 
-        const asientosDelSector = datosSala.asientos.filter(
+        const asientosDelSector = asientosNormalizados.filter(
           (a) => (a.sector || 'GENERAL') === codigoSector
         );
         if (asientosDelSector.length === 0) return;

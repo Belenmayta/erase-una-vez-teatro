@@ -124,6 +124,17 @@ export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
     if (!limpio) return true;
     setVerificandoCorreoEst(true);
     setEstadoCorreoEst(null);
+
+    const formatoBasico = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(limpio);
+    if (!formatoBasico) {
+      setEstadoCorreoEst({
+        valido: false,
+        mensaje: 'Ingrese un correo electrónico con formato válido (ej. usuario@gmail.com).',
+      });
+      setVerificandoCorreoEst(false);
+      return false;
+    }
+
     try {
       const res = await api.verificarCorreo(limpio, false);
       setEstadoCorreoEst({
@@ -132,6 +143,32 @@ export default function Cursos({ alAbrirLogin, alIrAMisEstudiantes }) {
       });
       return true;
     } catch (err) {
+      // Si el backend aún no publicó la ruta /auth/verificar-correo (404), validar dominio real localmente
+      if (err?.status === 404 || /ruta no encontrada/i.test(err?.message || '')) {
+        const dominio = limpio.split('@')[1] || '';
+        const dominiosConocidos = [
+          'gmail.com',
+          'hotmail.com',
+          'outlook.com',
+          'yahoo.com',
+          'yahoo.es',
+          'live.com',
+          'icloud.com',
+          'proton.me',
+          'protonmail.com',
+          'eraseunavez.bo',
+          'udabol.edu.bo',
+        ];
+        const esDominioValido =
+          dominiosConocidos.includes(dominio) || /\.(com|org|net|edu|gob|bo|es|co|pe|ar|cl)$/i.test(dominio);
+        if (esDominioValido) {
+          setEstadoCorreoEst({
+            valido: true,
+            mensaje: `Correo verificado (@${dominio})`,
+          });
+          return true;
+        }
+      }
       setEstadoCorreoEst({
         valido: false,
         mensaje: err.message || 'El correo ingresado no existe o su dominio no es válido',

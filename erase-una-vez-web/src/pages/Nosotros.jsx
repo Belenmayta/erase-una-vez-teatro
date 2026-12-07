@@ -513,17 +513,41 @@ export default function Nosotros() {
             </div>
           </div>
 
-          <div className="lg:col-span-7 rounded-2xl overflow-hidden border border-teatro-300/30 shadow-2xl bg-slate-900 h-80">
-            <iframe
-              title="Mapa Sede Compañía de Teatro ÉRASE UNA VEZ - Sopocachi, La Paz"
-              src="https://www.google.com/maps?q=Calle+Agustin+Aspiazu+y+Av+20+de+Octubre,+Sopocachi,+La+Paz,+Bolivia&output=embed"
-              width="100%"
-              height="100%"
-              style={{ border: 0 }}
-              allowFullScreen=""
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div
+              onClick={() =>
+                setFotoActiva({
+                  imagen: '/galeria/edificio-agustin-aspiazu.jpg',
+                  titulo: 'Edificio Agustín Aspiazu — Sede Cultural Sopocachi',
+                  categoria: 'Sede Oficial',
+                  subtitulo: 'Planta Baja, galería local 5 al fondo • Av. 20 de Octubre esq. Agustín Aspiazu, La Paz.',
+                })
+              }
+              className="cursor-pointer relative rounded-2xl overflow-hidden border border-teatro-300/30 shadow-2xl bg-slate-900 h-80 group"
+            >
+              <img
+                src="/galeria/edificio-agustin-aspiazu.jpg"
+                alt="Edificio Agustín Aspiazu - Sede Cultural Sopocachi"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent p-3">
+                <span className="text-xs font-bold text-oro-400 block">Edificio Agustín Aspiazu</span>
+                <span className="text-[11px] text-slate-200">Planta Baja • Haz clic para ampliar</span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl overflow-hidden border border-teatro-300/30 shadow-2xl bg-slate-900 h-80">
+              <iframe
+                title="Mapa Sede Compañía de Teatro ÉRASE UNA VEZ - Sopocachi, La Paz"
+                src="https://www.google.com/maps?q=Calle+Agustin+Aspiazu+y+Av+20+de+Octubre,+Sopocachi,+La+Paz,+Bolivia&output=embed"
+                width="100%"
+                height="100%"
+                style={{ border: 0 }}
+                allowFullScreen=""
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </div>
           </div>
         </div>
       </div>
