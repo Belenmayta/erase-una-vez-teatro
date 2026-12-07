@@ -187,35 +187,33 @@ export default function SeleccionAsientos({ funcion, alVolver, alProcederPago, a
     datosSala?.presentacion?.capacidad || datosSala?.asientos?.length || 100;
   const esTeatro16Julio = nombreSalaActual.toLowerCase().includes('16 de julio');
 
-  // Normalizar sectores en cliente para Teatro 16 de Julio (2 pasillos: 5 primeras filas A-E centrales = VIP, costados = Platea)
+  // Normalizar sectores en cliente para Teatro 16 de Julio:
+  // Distribución exacta: 5 butacas (1-5) | pasillo | 12 butacas centro (6-17) | pasillo | 5 butacas (18-22)
+  // Solo las primeras 5 filas (A-E) del centro (6-17) son VIP; los costados y filas F+ son Platea.
   const asientosNormalizados = React.useMemo(() => {
     const lista = datosSala?.asientos || [];
     if (!esTeatro16Julio) return lista;
-    const maxPorFila = {};
-    lista.forEach((a) => {
-      maxPorFila[a.fila] = Math.max(maxPorFila[a.fila] || 0, Number(a.numero) || 0);
-    });
     const precioBaseFn = Number(datosSala?.presentacion?.precio || funcion?.precio || 40);
     const filasMezz = ['W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF'];
-    return lista.map((a) => {
-      const f = String(a.fila || '').toUpperCase();
-      if (filasMezz.includes(f) || a.sector === 'MEZZANINE') {
-        return { ...a, sector: 'MEZZANINE', zona: 'Mezzanine', precio_asiento: precioBaseFn };
-      }
-      const totalF = Math.max(10, maxPorFila[a.fila] || 20);
-      const anchoCostado = Math.max(2, Math.floor(totalF * 0.22));
-      const num = Number(a.numero) || 0;
-      const esCentral = num > anchoCostado && num <= totalF - anchoCostado;
-      if (['A', 'B', 'C', 'D', 'E'].includes(f) && esCentral) {
-        return { ...a, sector: 'VIP', zona: 'Platea VIP Central', precio_asiento: precioBaseFn + 20 };
-      }
-      return {
-        ...a,
-        sector: 'PLATEA',
-        zona: ['A', 'B', 'C', 'D', 'E'].includes(f) ? 'Platea Lateral' : 'Platea',
-        precio_asiento: precioBaseFn + 10,
-      };
-    });
+    return lista
+      .filter((a) => Number(a.numero) >= 1 && Number(a.numero) <= 22)
+      .map((a) => {
+        const f = String(a.fila || '').toUpperCase();
+        const num = Number(a.numero) || 0;
+        if (filasMezz.includes(f) || a.sector === 'MEZZANINE') {
+          return { ...a, sector: 'MEZZANINE', zona: 'Mezzanine', precio_asiento: precioBaseFn };
+        }
+        const esCentral = num >= 6 && num <= 17;
+        if (['A', 'B', 'C', 'D', 'E'].includes(f) && esCentral) {
+          return { ...a, sector: 'VIP', zona: 'Platea VIP Central', precio_asiento: precioBaseFn + 20 };
+        }
+        return {
+          ...a,
+          sector: 'PLATEA',
+          zona: ['A', 'B', 'C', 'D', 'E'].includes(f) ? 'Platea Lateral' : 'Platea',
+          precio_asiento: precioBaseFn + 10,
+        };
+      });
   }, [datosSala, esTeatro16Julio, funcion?.precio]);
 
   // Agrupar asientos por sector y luego por fila (en Teatro 16 de Julio con filtro TODOS,
@@ -556,13 +554,36 @@ export default function SeleccionAsientos({ funcion, alVolver, alProcederPago, a
                         <span className="font-extrabold">Bs. {Number(bloque.precio).toFixed(0)}</span>
                       </div>
 
-                      {/* Filas del sector (con 2 pasillos visuales en Teatro 16 de Julio) */}
+                      {/* Encabezado de bloques (5 | Pasillo | 12 | Pasillo | 5) para Teatro 16 de Julio */}
+                      {esTeatro16Julio && sectorFiltro === 'TODOS' && (
+                        <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <span className="w-6" />
+                          <div className="flex items-center gap-1.5">
+                            <span className="w-[154px] sm:w-[178px] text-center text-rose-300/90">
+                              {bloque.codigo === 'MEZZANINE' ? 'Lateral Izq. (5)' : 'Platea Lateral (5)'}
+                            </span>
+                            <span className="w-5 sm:w-7 text-center text-slate-500">Pas.</span>
+                            <span className="w-[382px] sm:w-[438px] text-center text-amber-300/90">
+                              {bloque.codigo === 'MEZZANINE'
+                                ? 'Mezzanine Central (12)'
+                                : 'Centro (12) — Filas A–E: VIP • Filas F–V: Platea'}
+                            </span>
+                            <span className="w-5 sm:w-7 text-center text-slate-500">Pas.</span>
+                            <span className="w-[154px] sm:w-[178px] text-center text-rose-300/90">
+                              {bloque.codigo === 'MEZZANINE' ? 'Lateral Der. (5)' : 'Platea Lateral (5)'}
+                            </span>
+                          </div>
+                          <span className="w-6" />
+                        </div>
+                      )}
+
+                      {/* Filas del sector (5 | pasillo | 12 | pasillo | 5 en Teatro 16 de Julio) */}
                       {bloque.filasOrdenadas.map((letraFila) => {
                         const filaAsientos = bloque.filasMap[letraFila];
                         const totalEnFila = filaAsientos.length;
-                        const mostrarDosPasillos = esTeatro16Julio && totalEnFila >= 12;
-                        const corteIzq = Math.max(2, Math.floor(totalEnFila * 0.22));
-                        const corteDer = totalEnFila - corteIzq;
+                        const mostrarDosPasillos = esTeatro16Julio && totalEnFila === 22;
+                        const corteIzq = 5;
+                        const corteDer = 17;
 
                         return (
                           <div key={letraFila} className="flex items-center gap-2">

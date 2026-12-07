@@ -105,9 +105,9 @@ function calcularSectorYPrecio(
     }
 
     const num = Number(numeroAsiento) || 0;
-    const totalFila = Math.max(10, Number(maxEnFila) || 20);
-    const anchoCostado = Math.max(2, Math.floor(totalFila * 0.22));
-    const esCentral = num > anchoCostado && num <= totalFila - anchoCostado;
+    // Teatro 16 de Julio: 5 butacas izquierda (1-5) | pasillo | 12 centro (6-17) | pasillo | 5 derecha (18-22)
+    // Solo las primeras 5 filas (A-E) del bloque central (6-17) son VIP; costados y filas F+ son Platea.
+    const esCentral = num >= 6 && num <= 17;
 
     if (['A', 'B', 'C', 'D', 'E'].includes(f) && esCentral) {
       return {
