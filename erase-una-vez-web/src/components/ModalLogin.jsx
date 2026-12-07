@@ -40,6 +40,7 @@ export default function ModalLogin({ abierto, alCerrar }) {
 
   const [codigoRegistro, setCodigoRegistro] = useState('');
   const [codigoRegistroDemo, setCodigoRegistroDemo] = useState('');
+  const [tokenVerificacionRegistro, setTokenVerificacionRegistro] = useState('');
 
   const [error, setError] = useState('');
   const [mensajeExito, setMensajeExito] = useState('');
@@ -131,8 +132,8 @@ export default function ModalLogin({ abierto, alCerrar }) {
         const res = await login(correo.trim(), contrasena);
         if (res?.requiere_mfa) {
           setMfaToken(res.mfa_token);
-          setCodigoMfaDemo(res.codigo_mfa_demo || '');
-          setUsuarioPreMfa(res.usuario_pre || null);
+          setCodigoMfaDemo(res.codigo_mfa || res.codigo_mfa_demo || '');
+          setUsuarioPreMfa(res.usuario_parcial || res.usuario_pre || null);
           setCodigoMfa('');
           setModo('mfa');
           setMensajeExito(
@@ -194,7 +195,8 @@ export default function ModalLogin({ abierto, alCerrar }) {
             contrasena,
           });
 
-          setCodigoRegistroDemo(res.codigo_verificacion_demo || '');
+          setTokenVerificacionRegistro(res.token_verificacion || '');
+          setCodigoRegistroDemo(res.codigo_verificacion || res.codigo_verificacion_demo || '');
           setCodigoRegistro('');
           setModo('verificar_registro');
           setMensajeExito(
@@ -233,7 +235,7 @@ export default function ModalLogin({ abierto, alCerrar }) {
       }
       setCargando(true);
       try {
-        await registro({
+        const creado = await registro({
           nombres: nombres.trim(),
           apellidos: apellidos.trim(),
           ci: ci.trim(),
@@ -241,8 +243,24 @@ export default function ModalLogin({ abierto, alCerrar }) {
           telefono: telefono.trim(),
           contrasena,
           codigo_verificacion: codigoRegistro.trim(),
+          token_verificacion: tokenVerificacionRegistro,
         });
-        alCerrar();
+        if (creado?.token || creado?.id) {
+          alCerrar();
+        } else {
+          // Iniciar sesión automáticamente con la cuenta recién creada
+          const loginRes = await login(correo.trim().toLowerCase(), contrasena);
+          if (loginRes?.requiere_mfa) {
+            setMfaToken(loginRes.mfa_token);
+            setCodigoMfaDemo(loginRes.codigo_mfa || loginRes.codigo_mfa_demo || '');
+            setUsuarioPreMfa(loginRes.usuario_parcial || loginRes.usuario_pre || null);
+            setCodigoMfa('');
+            setModo('mfa');
+            setMensajeExito('¡Cuenta creada exitosamente! Ingresa el código MFA mostrado abajo para iniciar sesión.');
+          } else {
+            alCerrar();
+          }
+        }
       } catch (err) {
         setError(err.message || 'Código de verificación inválido');
       } finally {
